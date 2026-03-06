@@ -27,10 +27,14 @@ class MyBuddyDanceShow(Node):
         self.dance_pause_seconds = int(
             self.get_parameter("dance_pause_seconds").value
         )
+        self.cycle_index = 0
 
         try:
             self.mc = MyBuddy(serial_port, baud_rate)
-            self.get_logger().info("Serial port is successfully found")
+            self.get_logger().info(
+                "Connected to MyBuddy (serial_port=%s, baud_rate=%d)"
+                % (serial_port, baud_rate)
+            )
         except serial.serialutil.SerialException:
             self.get_logger().error("Serial port not found")
             raise SystemExit
@@ -41,13 +45,21 @@ class MyBuddyDanceShow(Node):
             daemon=True,
         )
 
+        self.get_logger().info(
+            "Dance node started (pause_between_cycles=%d sec)"
+            % self.dance_pause_seconds
+        )
         self.perform_initial_pose()
         self.dance_thread.start()
 
     def perform_initial_pose(self) -> None:
+        self.get_logger().info("Initial pose: center waist (joint=1, angle=0.0)")
         self.mc.send_angle(3, 1, 0.0, 100)
         time.sleep(3.5)
 
+        self.get_logger().info(
+            "Initial pose: move left arm to [0, 0, 90, 0, 0, 0] (speed=100)"
+        )
         self.mc.send_angles(
             1,
             [0.0, 0.0, 90.0, 0.0, 0.0, 0.0],
@@ -55,6 +67,9 @@ class MyBuddyDanceShow(Node):
         )
         time.sleep(1.5)
 
+        self.get_logger().info(
+            "Initial pose: move right arm to [0, 0, 90, 0, 0, 0] (speed=100)"
+        )
         self.mc.send_angles(
             2,
             [0.0, 0.0, 90.0, 0.0, 0.0, 0.0],
@@ -62,6 +77,9 @@ class MyBuddyDanceShow(Node):
         )
         time.sleep(1.5)
 
+        self.get_logger().info(
+            "Initial pose: move left arm to [0, 0, 0, 0, 0, 0] (speed=100)"
+        )
         self.mc.send_angles(
             1,
             [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
@@ -69,6 +87,9 @@ class MyBuddyDanceShow(Node):
         )
         time.sleep(1.5)
 
+        self.get_logger().info(
+            "Initial pose: move right arm to [0, 0, 0, 0, 0, 0] (speed=100)"
+        )
         self.mc.send_angles(
             2,
             [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
@@ -77,7 +98,9 @@ class MyBuddyDanceShow(Node):
         time.sleep(1.5)
 
     def publish_angles(self) -> None:
-        self.get_logger().info("Publish left hand 90")
+        self.get_logger().info(
+            "Dance step: left arm -> [0, 0, -90, 0, 0, 0] (speed=100)"
+        )
         self.mc.send_angles(
             1,
             [0.0, 0.0, -90.0, 0.0, 0.0, 0.0],
@@ -85,7 +108,9 @@ class MyBuddyDanceShow(Node):
         )
         time.sleep(1.5)
 
-        self.get_logger().info("Publish left hand 0")
+        self.get_logger().info(
+            "Dance step: left arm -> [0, 0, 0, 0, 0, 0] (speed=100)"
+        )
         self.mc.send_angles(
             1,
             [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
@@ -93,7 +118,9 @@ class MyBuddyDanceShow(Node):
         )
         time.sleep(1.5)
 
-        self.get_logger().info("Publish right hand 90")
+        self.get_logger().info(
+            "Dance step: right arm -> [0, 0, 90, 0, 0, 0] (speed=100)"
+        )
         self.mc.send_angles(
             2,
             [0.0, 0.0, 90.0, 0.0, 0.0, 0.0],
@@ -101,7 +128,9 @@ class MyBuddyDanceShow(Node):
         )
         time.sleep(1.5)
 
-        self.get_logger().info("Publish left hand 0")
+        self.get_logger().info(
+            "Dance step: right arm -> [0, 0, 0, 0, 0, 0] (speed=100)"
+        )
         self.mc.send_angles(
             2,
             [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
@@ -109,24 +138,34 @@ class MyBuddyDanceShow(Node):
         )
         time.sleep(1.5)
 
-        self.get_logger().info("Publish waist")
+        self.get_logger().info("Dance step: waist joint=1 -> 60 deg (speed=100)")
         self.mc.send_angle(3, 1, 60.0, 100)
         time.sleep(4.5)
 
-        self.get_logger().info("Publish waist")
+        self.get_logger().info("Dance step: waist joint=1 -> -60 deg (speed=100)")
         self.mc.send_angle(3, 1, -60.0, 100)
         time.sleep(4.5)
 
-        self.get_logger().info("Publish waist")
+        self.get_logger().info("Dance step: waist joint=1 -> 0 deg (speed=100)")
         self.mc.send_angle(3, 1, 0.0, 100)
         time.sleep(4.5)
 
     def dance_loop(self) -> None:
         while rclpy.ok() and not self.stop_event.is_set():
-            self.publish_angles()
+            cycle_started_at = time.time()
+            self.cycle_index += 1
             self.get_logger().info(
-                "Dance cycle completed. Sleep %d seconds",
-                self.dance_pause_seconds,
+                "Starting dance cycle #%d" % self.cycle_index
+            )
+            self.publish_angles()
+            cycle_duration = time.time() - cycle_started_at
+            self.get_logger().info(
+                "Dance cycle #%d completed in %.1f sec. Sleep %d sec"
+                % (
+                    self.cycle_index,
+                    cycle_duration,
+                    self.dance_pause_seconds,
+                )
             )
             if self.stop_event.wait(timeout=self.dance_pause_seconds):
                 return
@@ -150,17 +189,17 @@ def main(args=None) -> None:
     executor = MultiThreadedExecutor(num_threads=2)
 
     with MyBuddyDanceShow() as mybuddy_dance_show:
+        executor.add_node(mybuddy_dance_show)
         try:
-            executor.add_node(mybuddy_dance_show)
             executor.spin()
         except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
-            mybuddy_dance_show.get_logger().warn(
-                "Killing the mybuddy_dance_show node..."
-            )
+            pass
+        finally:
             executor.remove_node(mybuddy_dance_show)
             executor.shutdown()
-        finally:
-            rclpy.shutdown()
+
+    if rclpy.ok():
+        rclpy.shutdown()
 
 
 if __name__ == "__main__":
